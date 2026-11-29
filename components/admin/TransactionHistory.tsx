@@ -62,6 +62,13 @@ const getBusinessDate = (dateParam: string | Date, openHour: number) => {
     return d;
 };
 
+// closeHour 1-24; closeHour <= openHour berarti tutup lewat tengah malam (sama dengan openHour = 24 jam)
+const isWithinOpenHours = (dateParam: string | Date, openHour: number, closeHour: number) => {
+    const h = new Date(dateParam).getHours();
+    if (closeHour > openHour) return h >= openHour && h < closeHour;
+    return h >= openHour || h < closeHour;
+};
+
 const TransactionHistory: React.FC<TransactionHistoryProps> = ({ isAdmin }) => {
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [loading, setLoading] = useState(true);
@@ -117,6 +124,15 @@ const TransactionHistory: React.FC<TransactionHistoryProps> = ({ isAdmin }) => {
     useEffect(() => {
         localStorage.setItem('kopi-brewasa.openingHour', openingHour.toString());
     }, [openingHour]);
+
+    const [closingHour, setClosingHour] = useState(() => {
+        const saved = localStorage.getItem('kopi-brewasa.closingHour');
+        return saved ? parseInt(saved, 10) : 24; // default tutup 24:00
+    });
+
+    useEffect(() => {
+        localStorage.setItem('kopi-brewasa.closingHour', closingHour.toString());
+    }, [closingHour]);
 
     // Generate QRIS QR code when payment method is QRIS and modal is open
     const generateQrisQrCode = useCallback(async (amount: number) => {
@@ -594,6 +610,9 @@ const TransactionHistory: React.FC<TransactionHistoryProps> = ({ isAdmin }) => {
 
         // Date Filtering
         let matchesDate = true;
+        if (filterDate.start || filterDate.end) {
+            matchesDate = isWithinOpenHours(t.created_at, openingHour, closingHour);
+        }
         if (filterDate.start) {
             const start = new Date(filterDate.start);
             start.setHours(0, 0, 0, 0);
@@ -758,6 +777,22 @@ const TransactionHistory: React.FC<TransactionHistoryProps> = ({ isAdmin }) => {
                                         const val = parseInt(e.target.value, 10);
                                         if (!isNaN(val) && val >= 0 && val <= 23) {
                                             setOpeningHour(val);
+                                        }
+                                    }}
+                                    className="w-10 py-1.5 text-sm font-bold text-brewasa-dark focus:outline-none text-center bg-transparent"
+                                />
+                                <span className="text-xs text-gray-500 font-bold">:00</span>
+                            </div>
+                            <div className="flex items-center gap-1 bg-white border border-gray-200 rounded-lg px-2" title="Set Jam Tutup Toko (≤ jam buka = lewat tengah malam)">
+                                <span className="text-xs text-gray-500 font-bold whitespace-nowrap">Jam Tutup:</span>
+                                <input
+                                    type="number"
+                                    min="1" max="24"
+                                    value={closingHour}
+                                    onChange={e => {
+                                        const val = parseInt(e.target.value, 10);
+                                        if (!isNaN(val) && val >= 1 && val <= 24) {
+                                            setClosingHour(val);
                                         }
                                     }}
                                     className="w-10 py-1.5 text-sm font-bold text-brewasa-dark focus:outline-none text-center bg-transparent"
