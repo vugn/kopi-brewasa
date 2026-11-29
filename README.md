@@ -19,3 +19,4 @@ View your app in AI Studio: https://ai.studio/apps/temp/1
    `npm run dev`
 
 If you want QRIS payments to show a dynamic QR in the POS modal, set `VITE_STATIC_QRIS_STRING` in [.env.local](.env.local) to your static merchant QRIS string.
+
