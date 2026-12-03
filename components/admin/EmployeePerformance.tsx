@@ -3,6 +3,7 @@ import { AlertCircle, Coffee, Loader2, Receipt, RefreshCw, Trophy, Users, Wallet
 import { supabase } from '../../services/supabaseClient';
 import { usePersistentState } from '../../utils/usePersistentState';
 import { dayKey, dayStartISO, formatDay, monthStartKey, shiftDay, todayKey, weekStartKey } from '../../utils/bizDay';
+import { buildShiftDays, fetchWorkData, overtimePay, type WorkData } from '../../utils/payroll';
 
 type Period = 'TODAY' | 'YESTERDAY' | 'WEEK' | 'MONTH' | 'CUSTOM';
 type StatusMode = 'VALID' | 'COMPLETED' | 'ALL';
@@ -71,6 +72,7 @@ const EmployeePerformance: React.FC = () => {
     const [profileNames, setProfileNames] = useState<Record<string, string>>({});
     const [fullNames, setFullNames] = useState<Record<string, string>>({}); // username -> nama asli (khusus admin)
     const [staff, setStaff] = useState<Record<string, { username: string; role: string; wage: number }>>({});
+    const [work, setWork] = useState<WorkData>({ attendanceStart: null, attendance: [], overtime: [] });
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [needsMigration, setNeedsMigration] = useState(false);
@@ -86,7 +88,7 @@ const EmployeePerformance: React.FC = () => {
         const from = [sel.start, monthStartKey(today)].sort()[0];
         const to = [sel.end, today].sort().slice(-1)[0];
 
-        const [trxRes, menuRes] = await Promise.all([
+        const [trxRes, menuRes, workData] = await Promise.all([
             supabase
                 .from('transactions')
                 .select('id, created_at, total_amount, status, created_by, created_by_name, transaction_items ( quantity, menu_item_id, item_name )')
@@ -94,7 +96,9 @@ const EmployeePerformance: React.FC = () => {
                 .lt('created_at', dayStartISO(shiftDay(to, 2)))
                 .order('created_at', { ascending: false }),
             supabase.from('menu_items').select('id, category'),
+            fetchWorkData(from, shiftDay(to, 1)),
         ]);
+        setWork(workData);
 
         if (trxRes.error) {
             if (/created_by/i.test(trxRes.error.message)) {
@@ -262,29 +266,34 @@ const EmployeePerformance: React.FC = () => {
         return bounds.start === bounds.end ? f(bounds.start) : `${f(bounds.start)} – ${f(bounds.end)}`;
     })();
 
-    // Hari kerja = hari ada minimal satu transaksi (status apa pun) yang dibuat orang itu. Gaji = hari kerja × tarif.
+    // Shift = hari kerja dengan absen (sebelum Absensi dipakai: hari ada transaksi yang dibuat orang itu).
+    // Gaji = shift × tarif per shift + lembur (cup × tarif per cup).
     const payroll = useMemo(() => {
-        const rows = new Map<string, { key: string; name: string; wage: number; days: Set<string> }>();
+        const rows = new Map<string, { key: string; name: string; wage: number; days: Set<string>; cups: number; otPay: number }>();
         const ensure = (id: string) => {
             const info = staff[id];
             const username = info?.username || profileNames[id] || id.slice(0, 6);
             const label = fullNames[username] ? `${username} (${fullNames[username]})` : username;
-            const row = rows.get(id) || { key: id, name: label, wage: info?.wage || 0, days: new Set<string>() };
+            const row = rows.get(id) || { key: id, name: label, wage: info?.wage || 0, days: new Set<string>(), cups: 0, otPay: 0 };
             rows.set(id, row);
             return row;
         };
+        const inRange = (day: string) => day >= bounds.start && day <= bounds.end;
         Object.entries(staff).forEach(([id, p]) => p.role === 'karyawan' && ensure(id));
-        for (const t of transactions) {
-            if (!t.created_by) continue;
-            const day = dayKey(t.created_at);
-            if (day < bounds.start || day > bounds.end) continue;
-            ensure(t.created_by).days.add(day);
-        }
+        buildShiftDays(work, transactions).forEach((days, uid) => {
+            days.forEach((day) => inRange(day) && ensure(uid).days.add(day));
+        });
+        work.overtime.forEach((o) => {
+            if (!inRange(o.work_day)) return;
+            const row = ensure(o.user_id);
+            row.cups += o.cups;
+            row.otPay += overtimePay(o);
+        });
         return [...rows.values()]
             .filter((r) => employee === 'ALL' || r.key === employee)
-            .map((r) => ({ ...r, dayList: [...r.days].sort(), count: r.days.size, pay: r.days.size * r.wage }))
+            .map((r) => ({ ...r, dayList: [...r.days].sort(), count: r.days.size, pay: r.days.size * r.wage + r.otPay }))
             .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-    }, [staff, transactions, bounds, employee, profileNames, fullNames]);
+    }, [staff, transactions, work, bounds, employee, profileNames, fullNames]);
     const payrollTotal = payroll.reduce((sum, r) => sum + r.pay, 0);
     const [openPayroll, setOpenPayroll] = useState<string | null>(null);
 
@@ -427,7 +436,11 @@ const EmployeePerformance: React.FC = () => {
                         <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2 flex-wrap">
                             <div>
                                 <h3 className="font-bold text-brewasa-dark">Hari Kerja & Gaji</h3>
-                                <p className="text-xs text-gray-500">Hari masuk = hari ada minimal satu transaksi yang dibuat orang itu (hari mulai jam 07:00 WITA). Gaji = hari masuk × tarif per hari.</p>
+                                <p className="text-xs text-gray-500">
+                                    Shift = hari ada absen di tab Absensi (hari mulai jam 07:00 WITA)
+                                    {work.attendanceStart ? `; sebelum ${formatDay(work.attendanceStart, { day: 'numeric', month: 'short' })} dihitung dari hari ada transaksi` : '; selama Absensi belum dipakai, dihitung dari hari ada transaksi'}.
+                                    {' '}Gaji = shift × tarif per shift + lembur per cup.
+                                </p>
                             </div>
                             <p className="text-sm font-bold text-brewasa-dark">Total {rupiah(payrollTotal)}</p>
                         </div>
@@ -444,10 +457,12 @@ const EmployeePerformance: React.FC = () => {
                                                 aria-expanded={openPayroll === r.key}
                                             >
                                                 <p className="font-semibold text-gray-900 truncate">{r.name}</p>
-                                                <p className="text-xs text-gray-500">{r.count} hari masuk • ketuk untuk lihat tanggal</p>
+                                                <p className="text-xs text-gray-500">
+                                                    {r.count} shift{r.cups > 0 ? ` + lembur ${r.cups} cup (Rp${r.otPay.toLocaleString('id-ID')})` : ''} • ketuk untuk lihat tanggal
+                                                </p>
                                             </button>
                                             <label className="text-xs text-gray-500 flex items-center gap-1.5">
-                                                Tarif/hari Rp
+                                                Tarif/shift Rp
                                                 <input
                                                     key={`${r.key}:${r.wage}`}
                                                     type="text"

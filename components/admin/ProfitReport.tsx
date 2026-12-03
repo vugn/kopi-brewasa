@@ -3,6 +3,7 @@ import { ChevronDown, Info, Loader2, TrendingUp } from 'lucide-react';
 import { supabase } from '../../services/supabaseClient';
 import { usePersistentState } from '../../utils/usePersistentState';
 import { dayKey, dayStartISO, todayKey } from '../../utils/bizDay';
+import { buildShiftDays, fetchWorkData, overtimePay } from '../../utils/payroll';
 import { DEFAULT_MITRA, DEFAULT_OWNERS, mitraShares, splitOwners, type Mitra, type Owner } from '../../utils/profitShare';
 import ProfitShareSettings from './ProfitShareSettings';
 
@@ -117,10 +118,11 @@ const ProfitReport: React.FC = () => {
         setError('');
         try {
             const oldest = monthOptions[monthOptions.length - 1];
-            const [trx, recipes, profs] = await Promise.all([
+            const [trx, recipes, profs, work] = await Promise.all([
                 fetchAllTransactions(monthStartISO(oldest), monthStartISO(shiftMonth(nowKey, 1))),
                 supabase.from('menu_recipes').select('menu_item_id, quantity_required, ingredients ( price_per_unit )'),
                 supabase.from('profiles').select('id, daily_wage'),
+                fetchWorkData(`${oldest}-01`, `${shiftMonth(nowKey, 1)}-01`),
             ]);
             if (recipes.error) throw recipes.error;
             const wageOf = new Map<string, number>((profs.data || []).map((p: any) => [p.id, Number(p.daily_wage) || 0]));
@@ -135,15 +137,9 @@ const ProfitReport: React.FC = () => {
 
             const out: Record<string, MonthStats> = {};
             monthOptions.forEach((k) => (out[k] = { key: k, trx: 0, items: 0, omzet: 0, diskon: 0, hpp: 0, hppItemsTanpaResep: 0, gaji: 0, hariKerja: 0, gajiNyata: false }));
-            const worked = new Map<string, Set<string>>(); // `${bulan}|${userId}` -> hari masuk (transaksi status apa pun)
-
             trx.forEach((t) => {
                 const s = out[monthKeyOf(t.created_at)];
                 if (!s) return;
-                if (t.created_by) {
-                    const k = `${s.key}|${t.created_by}`;
-                    worked.set(k, (worked.get(k) ?? new Set<string>()).add(dayKey(t.created_at)));
-                }
                 if (t.status !== 'COMPLETED') return;
                 s.trx += 1;
                 s.omzet += Number(t.total_amount) || 0;
@@ -160,11 +156,19 @@ const ProfitReport: React.FC = () => {
                     }
                 });
             });
-            worked.forEach((days, k) => {
-                const [month, uid] = k.split('|');
+            // Gaji = shift (hari absen; sebelum Absensi dipakai: hari ada transaksi) × tarif per shift + lembur per cup.
+            buildShiftDays(work, trx).forEach((days, uid) => {
                 const wage = wageOf.get(uid) ?? 0;
-                out[month].hariKerja += days.size;
-                out[month].gaji += days.size * wage;
+                days.forEach((day) => {
+                    const s = out[day.slice(0, 7)];
+                    if (!s) return;
+                    s.hariKerja += 1;
+                    s.gaji += wage;
+                });
+            });
+            work.overtime.forEach((o) => {
+                const s = out[o.work_day.slice(0, 7)];
+                if (s) s.gaji += overtimePay(o);
             });
             Object.values(out).forEach((m) => (m.gajiNyata = m.gaji > 0));
             setStats(out);
@@ -345,7 +349,7 @@ const ProfitReport: React.FC = () => {
                                 <Row label="Omzet bersih (setelah diskon)" value={rupiah(a.omzet)} bold />
                                 <Row label={`Biaya bahan dari resep (${pct(report.hppRatio)})`} value={`- ${rupiah(a.hpp)}`} />
                                 <Row label="Laba kotor" value={rupiah(a.labaKotor)} bold />
-                                <Row label={cur!.gajiNyata ? `Gaji (${cur!.hariKerja} hari masuk × tarif harian)` : `Gaji ${karyawan} karyawan (asumsi tetap)`} value={`- ${rupiah(gajiA)}`} />
+                                <Row label={cur!.gajiNyata ? `Gaji (${cur!.hariKerja} shift × tarif + lembur)` : `Gaji ${karyawan} karyawan (asumsi tetap)`} value={`- ${rupiah(gajiA)}`} />
                                 <Row label="Biaya lain" value={`- ${rupiah(lain)}`} />
                                 <Row label="Laba usaha (dasar bagi hasil mitra)" value={rupiah(a.labaUsaha)} bold />
                                 {a.mitra.length === 0 && <Row label="Mitra lokasi: tidak ada yang aktif di bulan ini" value={`- ${rupiah(0)}`} />}
@@ -368,7 +372,7 @@ const ProfitReport: React.FC = () => {
                         </table>
                         <p className="px-4 py-2 text-xs text-gray-500 border-t border-gray-100">
                             {cur!.gajiNyata
-                                ? 'Gaji dihitung dari hari masuk (ada transaksi) × tarif per hari. Atur tarif di Kinerja Karyawan.'
+                                ? 'Gaji = shift (hari absen di tab Absensi) × tarif per shift + lembur per cup. Atur tarif shift di Kinerja Karyawan, tarif lembur di Absensi.'
                                 : 'Tarif harian belum diisi, jadi gaji memakai asumsi tetap di bawah. Isi tarif di Kinerja Karyawan agar gaji mengikuti hari masuk.'}
                         </p>
                         {cur!.diskon > 0 && <p className="px-4 py-2 text-xs text-gray-500 border-t border-gray-100">Diskon/voucher bulan ini: {rupiah(cur!.diskon)} (sudah dikurangi dari omzet).</p>}

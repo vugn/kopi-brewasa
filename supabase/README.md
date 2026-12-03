@@ -17,6 +17,22 @@ Migration 2-3 dulu (kompatibel dengan klien lama), baru deploy kode yang memangg
 ## Server env (Vercel)
 `GEMINI_API_KEY` (tanpa awalan `VITE_`) dipakai `api/barista.ts`. Jangan taruh kunci di variabel `VITE_*` — itu ikut ke browser.
 
+## Absensi
+
+Terapkan `20261203000200_attendance.sql` sebelum deploy kode yang membuka tab **Operasional → Absensi**.
+Satu baris `attendance` = satu sesi kerja (masuk–pulang); staf bisa beberapa sesi per hari, jam dijumlahkan
+per hari kerja (07:00 WITA) dan dibandingkan target 5 jam. Staf absen lewat RPC `attendance_clock_in` /
+`attendance_clock_out` (jam dari server); tambah/koreksi/hapus sesi hanya admin.
+
+Lalu `20261203000300_payroll_overtime.sql`: gaji = shift (hari ada absen) × `profiles.daily_wage`
+(tarif per shift; karyawan yang masih 0 diisi Rp30.000) + lembur per cup. Karyawan input lembur sendiri lewat
+RPC `overtime_add` (hari ini s.d. 2 hari lalu); tarif per cup di `payroll_settings` diatur admin di tab Absensi
+dan disalin ke tiap entri. Hari sebelum absen pertama masih dihitung dari transaksi.
+
+Lalu `20261203000400_attendance_late_request.sql`: absen susulan. Karyawan yang terlambat/lupa absen mengajukan
+jam masuk–pulang + alasan lewat RPC `attendance_request` (maks. 7 hari ke belakang); statusnya `pending` dan baru
+dihitung jam & gaji setelah admin menyetujui (`attendance_review`) di tab Absensi.
+
 ## API Agent
 
 Terapkan migrasi `20261203000100_agent_api.sql` setelah migrasi yang lebih lama, lalu
