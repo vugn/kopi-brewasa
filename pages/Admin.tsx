@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-    Activity, Calculator, Clock, Crown, Download, KeyRound, LogOut, Lock, Megaphone, Menu, MessageSquare, Package,
+    Activity, BookOpen, Calculator, Clock, Crown, Download, KeyRound, LogOut, Lock, Megaphone, Menu, MessageSquare, Package,
     Receipt, ShoppingCart, StickyNote, TrendingUp, UserCog, UtensilsCrossed, Wallet, X,
 } from 'lucide-react';
 import { usePersistentState } from '../utils/usePersistentState';
@@ -20,6 +20,7 @@ import TopSpenders from '../components/admin/TopSpenders';
 import UserManager from '../components/admin/UserManager';
 import AgentApi from '../components/admin/AgentApi';
 import Attendance from '../components/admin/Attendance';
+import AttendanceGuide from '../components/admin/AttendanceGuide';
 import { AuthProvider, useAuth, type UserRole } from '../context/AuthContext';
 
 interface TabDef {
@@ -41,6 +42,7 @@ const TAB_GROUPS: TabGroup[] = [
             { id: 'pos', label: 'Kasir (POS)', icon: ShoppingCart, roles: ['admin', 'karyawan'] },
             { id: 'history', label: 'Riwayat Transaksi', icon: Receipt, roles: ['admin', 'karyawan'] },
             { id: 'attendance', label: 'Absensi', icon: Clock, roles: ['admin', 'karyawan'] },
+            { id: 'attendance-guide', label: 'Panduan Absen', icon: BookOpen, roles: ['admin', 'karyawan'] },
         ],
     },
     {
@@ -267,6 +269,7 @@ const AdminInner: React.FC = () => {
                     {safeTab === 'pos' && <PosSystem />}
                     {safeTab === 'history' && <TransactionHistory isAdmin={isAdmin} />}
                     {safeTab === 'attendance' && <Attendance />}
+                    {safeTab === 'attendance-guide' && <AttendanceGuide onOpenAttendance={() => selectTab('attendance')} />}
                     {safeTab === 'finance' && <FinanceManager />}
                     {safeTab === 'profit' && <ProfitReport />}
                     {safeTab === 'performance' && <EmployeePerformance />}
