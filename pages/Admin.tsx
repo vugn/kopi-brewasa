@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-    Activity, Calculator, Crown, Download, LogOut, Lock, Megaphone, Menu, MessageSquare, Package,
+    Activity, Calculator, Crown, Download, KeyRound, LogOut, Lock, Megaphone, Menu, MessageSquare, Package,
     Receipt, ShoppingCart, StickyNote, TrendingUp, UserCog, UtensilsCrossed, Wallet, X,
 } from 'lucide-react';
 import { usePersistentState } from '../utils/usePersistentState';
@@ -18,6 +18,7 @@ import NotesManager from '../components/admin/NotesManager';
 import FinanceManager from '../components/admin/FinanceManager';
 import TopSpenders from '../components/admin/TopSpenders';
 import UserManager from '../components/admin/UserManager';
+import AgentApi from '../components/admin/AgentApi';
 import { AuthProvider, useAuth, type UserRole } from '../context/AuthContext';
 
 interface TabDef {
@@ -65,6 +66,7 @@ const TAB_GROUPS: TabGroup[] = [
             { id: 'announcements', label: 'Pengumuman', icon: Megaphone, roles: ['admin'] },
             { id: 'notes', label: 'Catatan', icon: StickyNote, roles: ['admin'] },
             { id: 'users', label: 'Kelola User', icon: UserCog, roles: ['admin'] },
+            { id: 'agent-api', label: 'API Agent', icon: KeyRound, roles: ['admin'] },
         ],
     },
 ];
@@ -274,6 +276,7 @@ const AdminInner: React.FC = () => {
                     {safeTab === 'costing' && <CostingManager />}
                     {safeTab === 'exports' && <ExportManager />}
                     {safeTab === 'users' && <UserManager />}
+                    {safeTab === 'agent-api' && isAdmin && <AgentApi />}
                 </div>
             </main>
         </div>

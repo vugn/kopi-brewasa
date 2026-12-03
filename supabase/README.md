@@ -16,3 +16,17 @@ Migration 2-3 dulu (kompatibel dengan klien lama), baru deploy kode yang memangg
 
 ## Server env (Vercel)
 `GEMINI_API_KEY` (tanpa awalan `VITE_`) dipakai `api/barista.ts`. Jangan taruh kunci di variabel `VITE_*` — itu ikut ke browser.
+
+## API Agent
+
+Terapkan migrasi `20261203000100_agent_api.sql` setelah migrasi yang lebih lama, lalu
+deploy web ke Vercel. Fungsi `/api/agent` memakai `VITE_SUPABASE_URL` dan
+`VITE_SUPABASE_ANON_KEY` yang sudah digunakan aplikasi. Tidak perlu service-role key.
+
+Setelah deploy, admin dapat membuka **Konten & Pengaturan → API Agent** untuk
+membuat key, memilih izin, mencabut key, dan menyalin contoh integrasi. Untuk cek
+awal, buat key dengan izin baca menu dan jalankan contoh **Baca menu**.
+
+Akun login dan peran staf dikelola lewat sesi admin. Mutasi API memerlukan
+`request_id` UUID untuk menghindari perubahan ganda saat permintaan diulang.
+Pemilik key yang kehilangan peran admin akan kehilangan akses key-nya.
